@@ -15,7 +15,6 @@ import {
   Activity,
   Calendar,
   Command,
-  FileCode2,
   LayoutDashboard,
   LogOut,
   Moon,
@@ -26,15 +25,24 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { StatusTag } from './StatusTag';
 
-export type NavSectionKey = 'dashboard' | 'patients' | 'appointments' | 'billing' | 'soa';
+export type NavSectionKey = 'dashboard' | 'patients' | 'appointments' | 'billing';
 
 const SECTION_LABELS: Record<NavSectionKey, string> = {
-  dashboard: 'Operations Overview',
-  patients: 'Patients & EHR',
-  appointments: 'Appointments & Orchestration',
-  billing: 'Billing & Revenue Cycle',
-  soa: 'SOAP & JWT Lab',
+  dashboard: 'Dashboard',
+  patients: 'Patients & Doctors',
+  appointments: 'Appointments',
+  billing: 'Billing & Payments',
 };
+
+function formatRoleLabel(role?: string): string {
+  if (!role) return '';
+  const upper = role.toUpperCase();
+  if (upper.includes('DOCTOR')) return 'Doctor';
+  if (upper.includes('PATIENT')) return 'Patient';
+  if (upper.includes('BILLING')) return 'Billing';
+  if (upper.includes('ADMIN')) return 'Admin';
+  return role;
+}
 
 interface CommandAux {
   group: string;
@@ -56,7 +64,7 @@ export function AppLayout({
   onToggleColorMode,
   children,
 }: AppLayoutProps) {
-  const { user, logout } = useAuth();
+  const { user, isPatient, logout } = useAuth();
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
 
   useEffect(() => {
@@ -74,49 +82,43 @@ export function AppLayout({
     const items: SearchableItem<CommandAux>[] = [
       {
         id: 'nav-dashboard',
-        label: 'Operations Overview',
-        auxiliaryData: { group: 'Navigation', description: 'Live KPIs & microservice health' },
-      },
-      {
-        id: 'nav-patients',
-        label: 'Patients, Doctors & EHR',
-        auxiliaryData: { group: 'Navigation', description: 'Directory, medical records & IDOR tester' },
+        label: 'Dashboard',
+        auxiliaryData: { group: 'Navigation', description: 'Overview of visits, doctors & balance' },
       },
       {
         id: 'nav-appointments',
-        label: 'Appointments & Consultation Pipeline',
-        auxiliaryData: { group: 'Navigation', description: '409 conflict booking & orchestration' },
+        label: 'Appointments',
+        auxiliaryData: { group: 'Navigation', description: 'Book, manage, and complete visits' },
+      },
+      {
+        id: 'nav-patients',
+        label: isPatient ? 'Doctors & Health Records' : 'Patients & Doctors',
+        auxiliaryData: { group: 'Navigation', description: 'Patient profiles, specialists & EHR' },
       },
       {
         id: 'nav-billing',
-        label: 'Billing & Revenue Cycle',
-        auxiliaryData: { group: 'Navigation', description: '5% tax invoices & payment ledger' },
-      },
-      {
-        id: 'nav-soa',
-        label: 'SOA Protocol & SOAP WSDL Inspector',
-        auxiliaryData: { group: 'Navigation', description: 'SOAP /ws XML & JWT claim verifier' },
+        label: 'Billing & Payments',
+        auxiliaryData: { group: 'Navigation', description: 'Invoices, statements & payments' },
       },
       {
         id: 'pref-theme',
         label: `Switch to ${colorMode === 'light' ? 'Dark' : 'Light'} Mode`,
-        auxiliaryData: { group: 'Session', description: 'Toggle Astryx color mode' },
+        auxiliaryData: { group: 'Preferences', description: 'Change appearance' },
       },
       {
         id: 'session-logout',
-        label: 'Sign out of ApexCare',
-        auxiliaryData: { group: 'Session', description: 'Clear JWT session token' },
+        label: 'Sign out',
+        auxiliaryData: { group: 'Account', description: 'End current session' },
       },
     ];
     return createStaticSource(items);
-  }, [colorMode]);
+  }, [colorMode, isPatient]);
 
   function handleCommandSelect(commandId: string) {
     if (commandId === 'nav-dashboard') onSelectSection('dashboard');
     else if (commandId === 'nav-patients') onSelectSection('patients');
     else if (commandId === 'nav-appointments') onSelectSection('appointments');
     else if (commandId === 'nav-billing') onSelectSection('billing');
-    else if (commandId === 'nav-soa') onSelectSection('soa');
     else if (commandId === 'pref-theme') onToggleColorMode();
     else if (commandId === 'session-logout') logout();
     setIsPaletteOpen(false);
@@ -140,7 +142,7 @@ export function AppLayout({
                 {user?.name ?? 'Signed In'}
               </Text>
               <Text type="supporting" size="2xs" color="secondary">
-                {user?.userId}
+                {formatRoleLabel(user?.role)}
               </Text>
             </VStack>
           </HStack>
@@ -154,18 +156,12 @@ export function AppLayout({
         </VStack>
       }
     >
-      <SideNavSection title="Clinical Operations">
+      <SideNavSection title="Care Portal">
         <SideNavItem
-          label="Overview"
+          label="Dashboard"
           icon={<Icon icon={LayoutDashboard} size="sm" />}
           isSelected={activeSection === 'dashboard'}
           onClick={() => onSelectSection('dashboard')}
-        />
-        <SideNavItem
-          label="Patients & EHR"
-          icon={<Icon icon={Users} size="sm" />}
-          isSelected={activeSection === 'patients'}
-          onClick={() => onSelectSection('patients')}
         />
         <SideNavItem
           label="Appointments"
@@ -174,19 +170,16 @@ export function AppLayout({
           onClick={() => onSelectSection('appointments')}
         />
         <SideNavItem
-          label="Billing & Invoices"
+          label={isPatient ? 'Doctors & Records' : 'Patients & Doctors'}
+          icon={<Icon icon={Users} size="sm" />}
+          isSelected={activeSection === 'patients'}
+          onClick={() => onSelectSection('patients')}
+        />
+        <SideNavItem
+          label="Billing & Payments"
           icon={<Icon icon={Receipt} size="sm" />}
           isSelected={activeSection === 'billing'}
           onClick={() => onSelectSection('billing')}
-        />
-      </SideNavSection>
-
-      <SideNavSection title="SOA Architecture">
-        <SideNavItem
-          label="SOAP & JWT Lab"
-          icon={<Icon icon={FileCode2} size="sm" />}
-          isSelected={activeSection === 'soa'}
-          onClick={() => onSelectSection('soa')}
         />
       </SideNavSection>
     </SideNav>
@@ -196,17 +189,17 @@ export function AppLayout({
     <TopNav
       heading={
         <HStack gap={3} align="center">
-          <Breadcrumbs label="Workspace navigation">
+          <Breadcrumbs label="Navigation">
             <BreadcrumbItem onClick={() => onSelectSection('dashboard')}>ApexCare</BreadcrumbItem>
             <BreadcrumbItem isCurrent>{SECTION_LABELS[activeSection]}</BreadcrumbItem>
           </Breadcrumbs>
-          {user?.role ? <StatusTag status={user.role} /> : null}
+          {user?.role ? <StatusTag status={formatRoleLabel(user.role)} /> : null}
         </HStack>
       }
       endContent={
         <HStack gap={2} align="center">
           <Button
-            label="Quick Jump (⌘K)"
+            label="Search (⌘K)"
             variant="secondary"
             size="sm"
             icon={<Icon icon={Command} size="sm" />}
@@ -218,12 +211,6 @@ export function AppLayout({
             size="sm"
             icon={<Icon icon={colorMode === 'light' ? Moon : Sun} size="sm" />}
             onClick={onToggleColorMode}
-          />
-          <Button
-            label="Swagger UI"
-            variant="secondary"
-            size="sm"
-            href="http://localhost:8080/swagger-ui.html"
           />
         </HStack>
       }
@@ -241,12 +228,12 @@ export function AppLayout({
         onOpenChange={setIsPaletteOpen}
         searchSource={searchSource}
         onValueChange={handleCommandSelect}
-        label="ApexCare Command Palette"
-        emptySearchText="No matching clinical commands found."
+        label="Quick Search"
+        emptySearchText="No matching pages found."
         input={
           <CommandPaletteInput
-            label="Search clinical commands"
-            placeholder="Jump to a workspace or action..."
+            label="Search ApexCare"
+            placeholder="Jump to Appointments, Patients, Doctors, Billing..."
           />
         }
         renderItem={(item) => (

@@ -6,15 +6,12 @@ import {
   type Bill,
   type Doctor,
   type MedicalRecord,
-  type OrchestrationResult,
   type Patient,
-  type ServiceHealth,
-  type SoapPatientStatus,
   type TokenValidationResponse,
 } from '../types/api';
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '';
-const TOKEN_STORAGE_KEY = 'apexcare_jwt_token';
+const TOKEN_STORAGE_KEY = 'apexcare_session_token';
 
 export function getStoredToken(): string | null {
   try {
@@ -59,11 +56,7 @@ async function requestJson<T>(
       headers,
     });
   } catch (err) {
-    throw new ApiError(
-      'Unable to reach API Gateway (http://localhost:8080). Verify backend services are running.',
-      0,
-      err,
-    );
+    throw new ApiError('Unable to connect to ApexCare servers. Please try again.', 0, err);
   }
 
   const contentType = res.headers.get('content-type') ?? '';
@@ -75,7 +68,7 @@ async function requestJson<T>(
       (payload && typeof payload === 'object' && 'error' in payload && String((payload as { error: unknown }).error)) ||
       (payload && typeof payload === 'object' && 'message' in payload && String((payload as { message: unknown }).message)) ||
       (typeof payload === 'string' && payload.trim()) ||
-      `HTTP ${res.status} ${res.statusText}`;
+      `Request failed (${res.status})`;
     throw new ApiError(errorMessage, res.status, payload);
   }
 
@@ -83,14 +76,10 @@ async function requestJson<T>(
 }
 
 export const apiClient = {
-  // --- Auth Service (/api/auth) ---
   login(body: AuthRequest): Promise<AuthResponse> {
     return requestJson<AuthResponse>(
       '/api/auth/login',
-      {
-        method: 'POST',
-        body: JSON.stringify(body),
-      },
+      { method: 'POST', body: JSON.stringify(body) },
       false,
     );
   },
@@ -107,13 +96,8 @@ export const apiClient = {
     );
   },
 
-  // --- Patient & Doctor Service (/api/patients, /api/doctors) ---
   getPatients(): Promise<Patient[]> {
     return requestJson<Patient[]>('/api/patients');
-  },
-
-  getPatientById(id: string): Promise<Patient> {
-    return requestJson<Patient>(`/api/patients/${encodeURIComponent(id)}`);
   },
 
   registerPatient(patient: Omit<Patient, 'id'> & { id?: string }): Promise<Patient> {
@@ -141,7 +125,6 @@ export const apiClient = {
     return requestJson<Doctor[]>('/api/doctors');
   },
 
-  // --- Appointment Service (/api/appointments) ---
   getAppointments(filters?: { patientId?: string; doctorId?: string }): Promise<Appointment[]> {
     const params = new URLSearchParams();
     if (filters?.patientId) params.set('patientId', filters.patientId);
@@ -150,9 +133,7 @@ export const apiClient = {
     return requestJson<Appointment[]>(`/api/appointments${qs ? `?${qs}` : ''}`);
   },
 
-  bookAppointment(
-    appointment: Omit<Appointment, 'id' | 'status'>,
-  ): Promise<Appointment> {
+  bookAppointment(appointment: Omit<Appointment, 'id' | 'status'>): Promise<Appointment> {
     return requestJson<Appointment>('/api/appointments', {
       method: 'POST',
       body: JSON.stringify(appointment),
@@ -165,35 +146,17 @@ export const apiClient = {
   ): Promise<{ message: string; appointment: Appointment }> {
     return requestJson<{ message: string; appointment: Appointment }>(
       `/api/appointments/${encodeURIComponent(id)}/complete`,
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      },
+      { method: 'POST', body: JSON.stringify(payload) },
     );
-  },
-
-  orchestratedCheckout(payload: {
-    appointmentId: string;
-    diagnosis: string;
-    notes: string;
-    fee: number;
-  }): Promise<OrchestrationResult> {
-    return requestJson<OrchestrationResult>('/api/appointments/orchestrated-checkout', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
   },
 
   cancelAppointment(id: string): Promise<{ message: string; id: string }> {
     return requestJson<{ message: string; id: string }>(
       `/api/appointments/${encodeURIComponent(id)}`,
-      {
-        method: 'DELETE',
-      },
+      { method: 'DELETE' },
     );
   },
 
-  // --- Billing Service (/api/billing) ---
   getAllBills(patientId?: string): Promise<Bill[]> {
     const qs = patientId ? `?patientId=${encodeURIComponent(patientId)}` : '';
     return requestJson<Bill[]>(`/api/billing${qs}`);
@@ -223,93 +186,5 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-  },
-
-  // --- SOAP XML Web Service (/ws, /ws/patients.wsdl) ---
-  async fetchWsdl(): Promise<string> {
-    const res = await fetch(`${BASE_URL}/ws/patients.wsdl`);
-    if (!res.ok) {
-      throw new ApiError(`Failed to fetch WSDL (HTTP ${res.status})`, res.status);
-    }
-    return res.text();
-  },
-
-  async querySoapPatientStatus(patientId: string): Promise<SoapPatientStatus> {
-    const rawRequest = `<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:soap="http://apexcare.com/patient/soap">
-  <soapenv:Header/>
-  <soapenv:Body>
-    <soap:getPatientStatusRequest>
-      <soap:patientId>${patientId}</soap:patientId>
-    </soap:getPatientStatusRequest>
-  </soapenv:Body>
-</soapenv:Envelope>`;
-
-    const res = await fetch(`${BASE_URL}/ws`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'text/xml;charset=UTF-8',
-      },
-      body: rawRequest,
-    });
-
-    const rawResponse = await res.text();
-    if (!res.ok) {
-      throw new ApiError(`SOAP request failed (HTTP ${res.status})`, res.status, rawResponse);
-    }
-
-    const extractTag = (xml: string, tag: string): string => {
-      const match = xml.match(new RegExp(`<(?:[\\w-]+:)?${tag}[^>]*>([^<]*)</(?:[\\w-]+:)?${tag}>`));
-      return match ? match[1].trim() : '';
-    };
-
-    return {
-      patientId: extractTag(rawResponse, 'patientId') || patientId,
-      name: extractTag(rawResponse, 'name') || 'Unknown',
-      status: extractTag(rawResponse, 'status') || 'UNKNOWN',
-      insuranceVerified: extractTag(rawResponse, 'insuranceVerified') === 'true',
-      eligibilityCode: extractTag(rawResponse, 'eligibilityCode') || 'N/A',
-      rawRequest,
-      rawResponse,
-    };
-  },
-
-  // --- Parallel Microservice Health Probes ---
-  async checkAllServicesHealth(): Promise<ServiceHealth[]> {
-    const targets = [
-      { key: 'auth', label: 'Auth Service (:8081)', endpoint: '/api/auth/health', auth: false },
-      { key: 'patient', label: 'Patient Service (:8082)', endpoint: '/api/patients/health', auth: true },
-      { key: 'appointment', label: 'Appointment Service (:8083)', endpoint: '/api/appointments/health', auth: true },
-      { key: 'billing', label: 'Billing Service (:8084)', endpoint: '/api/billing/health', auth: true },
-    ];
-
-    const checks = targets.map(async (target): Promise<ServiceHealth> => {
-      const start = performance.now();
-      try {
-        const data = await requestJson<{ status: string; service?: string }>(
-          target.endpoint,
-          { method: 'GET' },
-          target.auth,
-        );
-        return {
-          key: target.key,
-          label: target.label,
-          endpoint: target.endpoint,
-          status: data.status === 'UP' ? 'UP' : 'DOWN',
-          service: data.service,
-          latencyMs: Math.round(performance.now() - start),
-        };
-      } catch (err) {
-        return {
-          key: target.key,
-          label: target.label,
-          endpoint: target.endpoint,
-          status: 'DOWN',
-          latencyMs: Math.round(performance.now() - start),
-          error: err instanceof Error ? err.message : 'Service unreachable',
-        };
-      }
-    });
-
-    return Promise.all(checks);
   },
 };

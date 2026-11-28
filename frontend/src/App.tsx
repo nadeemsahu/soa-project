@@ -10,7 +10,6 @@ import { BillingPage } from './pages/BillingPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
 import { PatientsPage } from './pages/PatientsPage';
-import { SoaInspectorPage } from './pages/SoaInspectorPage';
 
 function AuthenticatedRouter({
   colorMode,
@@ -25,7 +24,7 @@ function AuthenticatedRouter({
   if (isRestoring) {
     return (
       <Center minHeight="100dvh">
-        <Spinner size="lg" label="Validating JWT session via API Gateway..." />
+        <Spinner size="lg" label="Loading ApexCare..." />
       </Center>
     );
   }
@@ -47,10 +46,8 @@ function AuthenticatedRouter({
         <PatientsPage />
       ) : activeSection === 'appointments' ? (
         <AppointmentsPage />
-      ) : activeSection === 'billing' ? (
-        <BillingPage />
       ) : (
-        <SoaInspectorPage />
+        <BillingPage />
       )}
     </AppLayout>
   );

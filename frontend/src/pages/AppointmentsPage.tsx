@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
 import { Dialog } from '@astryxdesign/core/Dialog';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -12,7 +11,6 @@ import { Section } from '@astryxdesign/core/Section';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Spinner } from '@astryxdesign/core/Spinner';
-import { Step, Stepper } from '@astryxdesign/core/Stepper';
 import {
   Table,
   TableBody,
@@ -25,11 +23,11 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
-import { Calendar, CheckCircle2, Plus, Trash2, Workflow } from 'lucide-react';
+import { Calendar, CheckCircle2, Plus, Trash2 } from 'lucide-react';
 import { StatusTag } from '../components/StatusTag';
 import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../services/apiClient';
-import { ApiError, type Appointment, type Doctor, type OrchestrationResult } from '../types/api';
+import { ApiError, type Appointment, type Doctor } from '../types/api';
 
 const CURRENCY = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -43,21 +41,19 @@ export function AppointmentsPage() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [isLoading, setIsLoading] = useState(true);
   const [feedback, setFeedback] = useState<{ status: 'success' | 'error' | 'warning'; title: string; description: string } | null>(null);
-  const [orchestrationResult, setOrchestrationResult] = useState<OrchestrationResult | null>(null);
 
   const [isBookOpen, setIsBookOpen] = useState(false);
   const [bookPatientId, setBookPatientId] = useState(user?.userId ?? 'u1');
   const [bookDoctorId, setBookDoctorId] = useState<string>('d1');
   const [bookDate, setBookDate] = useState('2026-12-01');
   const [bookTime, setBookTime] = useState('14:00');
-  const [bookReason, setBookReason] = useState('Cardiology consultation');
+  const [bookReason, setBookReason] = useState('General consultation');
   const [bookError, setBookError] = useState<string | null>(null);
   const [isBooking, setIsBooking] = useState(false);
 
   const [checkoutApt, setCheckoutApt] = useState<Appointment | null>(null);
-  const [checkoutMode, setCheckoutMode] = useState<'orchestrated' | 'kafka'>('orchestrated');
-  const [diagnosis, setDiagnosis] = useState('Cardiovascular stability confirmed');
-  const [notes, setNotes] = useState('ECG within normal parameters');
+  const [diagnosis, setDiagnosis] = useState('');
+  const [notes, setNotes] = useState('');
   const [fee, setFee] = useState('150');
   const [isCompleting, setIsCompleting] = useState(false);
 
@@ -79,8 +75,8 @@ export function AppointmentsPage() {
     if (aptRes.status === 'rejected') {
       setFeedback({
         status: 'error',
-        title: 'Unable to reach Appointment Service (:8083)',
-        description: aptRes.reason instanceof Error ? aptRes.reason.message : 'Service unreachable',
+        title: 'Unable to load appointments',
+        description: 'Please refresh and try again.',
       });
     }
     setIsLoading(false);
@@ -97,7 +93,7 @@ export function AppointmentsPage() {
     setIsBooking(true);
     try {
       const created = await apiClient.bookAppointment({
-        patientId: bookPatientId.trim() || 'u1',
+        patientId: isPatient ? (user?.userId ?? 'u1') : (bookPatientId.trim() || 'u1'),
         doctorId: bookDoctorId || 'd1',
         doctorName: selectedDoc?.name ?? 'Dr. Sarah Jenkins',
         specialty: selectedDoc?.specialty ?? 'Cardiology',
@@ -110,14 +106,14 @@ export function AppointmentsPage() {
       setIsBookOpen(false);
       setFeedback({
         status: 'success',
-        title: 'Appointment booked (HTTP 201 Created)',
-        description: `Scheduled ${created.doctorName} on ${created.date} at ${created.time}.`,
+        title: 'Appointment confirmed',
+        description: `Booked with ${created.doctorName} on ${created.date} at ${created.time}.`,
       });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        setBookError(`HTTP 409 Conflict — ${err.message}`);
+        setBookError('This specialist is already booked at that time. Please select another time slot.');
       } else {
-        setBookError(err instanceof Error ? err.message : 'Booking failed.');
+        setBookError(err instanceof Error ? err.message : 'Unable to book appointment.');
       }
     } finally {
       setIsBooking(false);
@@ -129,40 +125,26 @@ export function AppointmentsPage() {
     if (!checkoutApt) return;
     setIsCompleting(true);
     setFeedback(null);
-    const numericFee = Number(fee) || checkoutApt.fee || 150;
     try {
-      if (checkoutMode === 'orchestrated') {
-        const result = await apiClient.orchestratedCheckout({
-          appointmentId: checkoutApt.id,
-          diagnosis: diagnosis.trim(),
-          notes: notes.trim(),
-          fee: numericFee,
-        });
-        setOrchestrationResult(result);
-        setFeedback({
-          status: 'success',
-          title: 'Synchronous Orchestration Completed',
-          description: `Pipeline executed: Appointment (${result.appointmentStatus}) → Patient EHR (${result.patientRecordStatus}) → Billing (${result.billingInvoiceStatus}).`,
-        });
-      } else {
-        const res = await apiClient.completeAppointment(checkoutApt.id, {
-          diagnosis: diagnosis.trim(),
-          notes: notes.trim(),
-          fee: numericFee,
-        });
-        setFeedback({
-          status: 'success',
-          title: 'Kafka Event Published',
-          description: res.message,
-        });
-      }
+      await apiClient.completeAppointment(checkoutApt.id, {
+        diagnosis: diagnosis.trim() || 'Routine Assessment',
+        notes: notes.trim() || 'Consultation completed.',
+        fee: Number(fee) || checkoutApt.fee || 150,
+      });
       setCheckoutApt(null);
+      setDiagnosis('');
+      setNotes('');
+      setFeedback({
+        status: 'success',
+        title: 'Consultation completed',
+        description: 'Medical record and billing statement have been updated.',
+      });
       await loadData();
     } catch (err) {
       setFeedback({
         status: 'error',
-        title: 'Checkout failed',
-        description: err instanceof Error ? err.message : 'Could not complete appointment',
+        title: 'Could not complete consultation',
+        description: err instanceof Error ? err.message : 'Please try again.',
       });
     } finally {
       setIsCompleting(false);
@@ -178,7 +160,7 @@ export function AppointmentsPage() {
       setFeedback({
         status: 'warning',
         title: 'Appointment cancelled',
-        description: `Appointment ${id} transitioned to Cancelled via DELETE /api/appointments/${id}.`,
+        description: 'The appointment slot has been released.',
       });
     } catch (err) {
       setFeedback({
@@ -198,12 +180,12 @@ export function AppointmentsPage() {
       ? doctors.map((d) => ({
           value: d.id,
           label: `${d.name} (${d.specialty})`,
-          description: `${CURRENCY.format(d.fee ?? 150)} · ${d.id}`,
+          description: `${CURRENCY.format(d.fee ?? 150)} · ${d.nextAvailable}`,
         }))
       : [
-          { value: 'd1', label: 'Dr. Sarah Jenkins (Cardiology)', description: '$150.00 · d1' },
-          { value: 'd2', label: 'Dr. Marcus Vance (Internal Medicine)', description: '$120.00 · d2' },
-          { value: 'd3', label: 'Dr. Emily Chen (Dermatology)', description: '$140.00 · d3' },
+          { value: 'd1', label: 'Dr. Sarah Jenkins (Cardiology)', description: '$150.00' },
+          { value: 'd2', label: 'Dr. Marcus Vance (Internal Medicine)', description: '$120.00' },
+          { value: 'd3', label: 'Dr. Emily Chen (Dermatology)', description: '$140.00' },
         ];
 
   return (
@@ -211,10 +193,10 @@ export function AppointmentsPage() {
       <HStack justify="between" align="center" wrap="wrap" gap={3}>
         <VStack gap={1}>
           <Heading level={1} weight="bold">
-            Appointments &amp; Consultation Pipeline
+            Appointments
           </Heading>
           <Text type="supporting" color="secondary">
-            Appointment Service (:8083) · Authoritative 409 Conflict Engine, Synchronous Orchestrator &amp; Kafka Producer
+            Schedule specialist visits, manage upcoming consultations, and review past visits.
           </Text>
         </VStack>
         <Button
@@ -238,51 +220,6 @@ export function AppointmentsPage() {
         />
       ) : null}
 
-      {orchestrationResult ? (
-        <Card padding={4} variant="muted">
-          <VStack gap={3}>
-            <HStack justify="between" align="center">
-              <HStack gap={2} align="center">
-                <Icon icon={Workflow} size="sm" color="accent" />
-                <Text type="label">SOA Orchestration Pipeline Trace</Text>
-              </HStack>
-              <Text type="code" size="2xs" color="secondary">
-                {orchestrationResult.orchestrationId}
-              </Text>
-            </HStack>
-
-            <Stepper activeStep={2} label="Consultation orchestration pipeline" density="compact">
-              <Step
-                step={0}
-                label="Appointment Service"
-                description={orchestrationResult.appointmentStatus}
-                status="success"
-              />
-              <Step
-                step={1}
-                label="Patient EHR Sync"
-                description={orchestrationResult.patientRecordStatus}
-                status={
-                  orchestrationResult.patientRecordStatus.includes('SYNCHRONIZED')
-                    ? 'success'
-                    : 'warning'
-                }
-              />
-              <Step
-                step={2}
-                label="Billing & Kafka Bridge"
-                description={orchestrationResult.billingInvoiceStatus}
-                status={
-                  orchestrationResult.billingInvoiceStatus.includes('SYNCHRONIZED')
-                    ? 'success'
-                    : 'warning'
-                }
-              />
-            </Stepper>
-          </VStack>
-        </Card>
-      ) : null}
-
       <SegmentedControl
         label="Filter appointments by status"
         value={statusFilter}
@@ -299,17 +236,15 @@ export function AppointmentsPage() {
           <Spinner size="md" label="Loading appointments..." />
         ) : filtered.length === 0 ? (
           <EmptyState
-            title="No appointments in this filter"
-            description="Book a new consultation slot or switch status filters."
+            title="No appointments found"
+            description="Book a new consultation or switch filters to view other visits."
             icon={<Icon icon={Calendar} size="lg" />}
           />
         ) : (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHeaderCell>ID</TableHeaderCell>
-                <TableHeaderCell>Patient</TableHeaderCell>
-                <TableHeaderCell>Clinician &amp; Reason</TableHeaderCell>
+                <TableHeaderCell>Specialist &amp; Reason</TableHeaderCell>
                 <TableHeaderCell>Date &amp; Time</TableHeaderCell>
                 <TableHeaderCell>Fee</TableHeaderCell>
                 <TableHeaderCell>Status</TableHeaderCell>
@@ -319,16 +254,6 @@ export function AppointmentsPage() {
             <TableBody>
               {filtered.map((apt) => (
                 <TableRow key={apt.id}>
-                  <TableCell>
-                    <Text type="code" size="sm">
-                      {apt.id}
-                    </Text>
-                  </TableCell>
-                  <TableCell>
-                    <Text type="code" size="sm">
-                      {apt.patientId}
-                    </Text>
-                  </TableCell>
                   <TableCell>
                     <VStack gap={0.5}>
                       <Text type="label" size="sm">
@@ -356,16 +281,18 @@ export function AppointmentsPage() {
                     <HStack gap={1.5}>
                       {apt.status === 'Upcoming' ? (
                         <>
-                          <Button
-                            label="Checkout"
-                            size="sm"
-                            variant="primary"
-                            icon={<Icon icon={CheckCircle2} size="sm" />}
-                            onClick={() => {
-                              setCheckoutApt(apt);
-                              setFee(String(apt.fee ?? 150));
-                            }}
-                          />
+                          {!isPatient ? (
+                            <Button
+                              label="Complete"
+                              size="sm"
+                              variant="primary"
+                              icon={<Icon icon={CheckCircle2} size="sm" />}
+                              onClick={() => {
+                                setCheckoutApt(apt);
+                                setFee(String(apt.fee ?? 150));
+                              }}
+                            />
+                          ) : null}
                           <Button
                             label="Cancel"
                             size="sm"
@@ -395,17 +322,19 @@ export function AppointmentsPage() {
               Book Appointment
             </Heading>
             {bookError ? (
-              <Banner status="error" title="Schedule Conflict / Booking Error" description={bookError} />
+              <Banner status="error" title="Time slot unavailable" description={bookError} />
             ) : null}
-            <TextInput
-              label="Patient ID"
-              value={bookPatientId}
-              onChange={setBookPatientId}
-              isRequired
-              placeholder="u1"
-            />
+            {!isPatient ? (
+              <TextInput
+                label="Patient ID"
+                value={bookPatientId}
+                onChange={setBookPatientId}
+                isRequired
+                placeholder="u1"
+              />
+            ) : null}
             <Selector
-              label="Clinician"
+              label="Specialist"
               options={doctorOptions}
               value={bookDoctorId}
               onChange={setBookDoctorId}
@@ -417,7 +346,7 @@ export function AppointmentsPage() {
             <TextInput label="Reason for Visit" value={bookReason} onChange={setBookReason} />
             <HStack justify="end" gap={2}>
               <Button label="Cancel" variant="ghost" onClick={() => setIsBookOpen(false)} />
-              <Button label="Confirm Slot" type="submit" variant="primary" isLoading={isBooking} />
+              <Button label="Confirm Appointment" type="submit" variant="primary" isLoading={isBooking} />
             </HStack>
           </VStack>
         </form>
@@ -428,7 +357,7 @@ export function AppointmentsPage() {
         onOpenChange={(open) => {
           if (!open) setCheckoutApt(null);
         }}
-        width={500}
+        width={480}
         padding={5}
         purpose="form"
       >
@@ -437,26 +366,29 @@ export function AppointmentsPage() {
             <VStack gap={4}>
               <VStack gap={1}>
                 <Heading level={2} weight="semibold">
-                  Complete Consultation ({checkoutApt.id})
+                  Complete Consultation
                 </Heading>
                 <Text type="supporting" color="secondary" size="sm">
-                  {checkoutApt.doctorName} · Patient {checkoutApt.patientId}
+                  {checkoutApt.doctorName} · {checkoutApt.date} {checkoutApt.time}
                 </Text>
               </VStack>
-              <SegmentedControl
-                label="Checkout execution pattern"
-                value={checkoutMode}
-                onChange={(val) => setCheckoutMode(val as 'orchestrated' | 'kafka')}
-              >
-                <SegmentedControlItem value="orchestrated" label="Synchronous Orchestrator" />
-                <SegmentedControlItem value="kafka" label="Kafka Complete Event" />
-              </SegmentedControl>
-              <TextInput label="Diagnosis" value={diagnosis} onChange={setDiagnosis} isRequired />
-              <TextArea label="Clinical Notes" value={notes} onChange={setNotes} />
+              <TextInput
+                label="Diagnosis"
+                value={diagnosis}
+                onChange={setDiagnosis}
+                isRequired
+                placeholder="Primary clinical diagnosis"
+              />
+              <TextArea
+                label="Visit Notes & Prescription"
+                value={notes}
+                onChange={setNotes}
+                placeholder="Summary of examination and follow-up instructions..."
+              />
               <TextInput label="Consultation Fee (USD)" value={fee} onChange={setFee} inputMode="decimal" />
               <HStack justify="end" gap={2}>
                 <Button label="Cancel" variant="ghost" onClick={() => setCheckoutApt(null)} />
-                <Button label="Execute Checkout" type="submit" variant="primary" isLoading={isCompleting} />
+                <Button label="Save & Complete" type="submit" variant="primary" isLoading={isCompleting} />
               </HStack>
             </VStack>
           </form>

@@ -28,7 +28,7 @@ import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
-import { FileText, Plus, ShieldAlert, Stethoscope, UserPlus, Users } from 'lucide-react';
+import { FileText, Plus, Stethoscope, UserPlus, Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../services/apiClient';
 import { ApiError, type Doctor, type MedicalRecord, type Patient } from '../types/api';
@@ -40,14 +40,12 @@ const CURRENCY = new Intl.NumberFormat('en-US', {
 
 export function PatientsPage() {
   const { user, isPatient } = useAuth();
-  const [viewMode, setViewMode] = useState<'patients' | 'doctors'>('patients');
+  const [viewMode, setViewMode] = useState<'patients' | 'doctors'>(isPatient ? 'doctors' : 'patients');
   const [patients, setPatients] = useState<Patient[]>([]);
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [feedback, setFeedback] = useState<{ status: 'success' | 'error'; title: string; description: string } | null>(null);
-
-  const [lookupPatientId, setLookupPatientId] = useState(isPatient ? 'u2' : 'u1');
 
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const [newName, setNewName] = useState('');
@@ -77,8 +75,8 @@ export function PatientsPage() {
     if (patRes.status === 'rejected' && docRes.status === 'rejected') {
       setFeedback({
         status: 'error',
-        title: 'Failed to load Patient Service (:8082)',
-        description: patRes.reason instanceof Error ? patRes.reason.message : 'Service unreachable',
+        title: 'Unable to load directory',
+        description: 'Please refresh and try again.',
       });
     }
     setIsLoading(false);
@@ -98,40 +96,12 @@ export function PatientsPage() {
       setRecords(data);
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) {
-        setRecordError(`HTTP 403 Forbidden — ${err.message}`);
+        setRecordError('You do not have permission to view this patient’s medical records.');
       } else {
         setRecordError(err instanceof Error ? err.message : 'Unable to load medical records.');
       }
     } finally {
       setIsLoadingRecords(false);
-    }
-  }
-
-  async function handleIdorTest() {
-    if (!lookupPatientId.trim()) return;
-    setFeedback(null);
-    try {
-      const patient = await apiClient.getPatientById(lookupPatientId.trim());
-      await openPatientEhr(patient);
-      setFeedback({
-        status: 'success',
-        title: `Authorized access to ${patient.id}`,
-        description: `Patient Service granted access for role ${user?.role}.`,
-      });
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 403) {
-        setFeedback({
-          status: 'error',
-          title: 'HTTP 403 Forbidden (IDOR Blocked)',
-          description: err.message,
-        });
-      } else {
-        setFeedback({
-          status: 'error',
-          title: 'Lookup failed',
-          description: err instanceof Error ? err.message : 'Unknown error',
-        });
-      }
     }
   }
 
@@ -155,7 +125,7 @@ export function PatientsPage() {
       setFeedback({
         status: 'success',
         title: 'Patient registered',
-        description: `Created patient record ${created.id} (${created.name}) with HTTP 201 Created.`,
+        description: `${created.name} has been added to the clinic directory.`,
       });
     } catch (err) {
       setFeedback({
@@ -175,7 +145,7 @@ export function PatientsPage() {
     try {
       const saved = await apiClient.addMedicalRecord(selectedPatient.id, {
         date: new Date().toISOString().slice(0, 10),
-        doctorName: user?.name ?? 'Attending Clinician',
+        doctorName: user?.name ?? 'Attending Physician',
         diagnosis: recordDiagnosis.trim(),
         notes: recordNotes.trim() || 'Clinical observation logged.',
       });
@@ -183,18 +153,21 @@ export function PatientsPage() {
       setRecordDiagnosis('');
       setRecordNotes('');
     } catch (err) {
-      setRecordError(err instanceof Error ? err.message : 'Failed to append medical record.');
+      setRecordError(err instanceof Error ? err.message : 'Failed to save medical record.');
     } finally {
       setIsAddingRecord(false);
     }
   }
 
+  const visiblePatients = isPatient
+    ? patients.filter((p) => p.id.toLowerCase() === (user?.userId ?? '').toLowerCase())
+    : patients;
+
   const normalizedSearch = searchQuery.trim().toLowerCase();
-  const filteredPatients = patients.filter(
+  const filteredPatients = visiblePatients.filter(
     (p) =>
       !normalizedSearch ||
       p.name.toLowerCase().includes(normalizedSearch) ||
-      p.id.toLowerCase().includes(normalizedSearch) ||
       p.bloodGroup.toLowerCase().includes(normalizedSearch),
   );
   const filteredDoctors = doctors.filter(
@@ -209,19 +182,23 @@ export function PatientsPage() {
       <HStack justify="between" align="center" wrap="wrap" gap={3}>
         <VStack gap={1}>
           <Heading level={1} weight="bold">
-            Patients, Doctors &amp; EHR
+            {isPatient ? 'Doctors & Health Records' : 'Patients & Specialists'}
           </Heading>
           <Text type="supporting" color="secondary">
-            Backed by Patient Service (:8082) with Gateway JWT claim propagation &amp; IDOR enforcement
+            {isPatient
+              ? 'Browse specialists and review your personal clinical history.'
+              : 'Manage patient profiles, clinical history, and specialist directory.'}
           </Text>
         </VStack>
-        <Button
-          label="Register patient"
-          variant="primary"
-          size="sm"
-          icon={<Icon icon={UserPlus} size="sm" />}
-          onClick={() => setIsRegisterOpen(true)}
-        />
+        {!isPatient ? (
+          <Button
+            label="Register patient"
+            variant="primary"
+            size="sm"
+            icon={<Icon icon={UserPlus} size="sm" />}
+            onClick={() => setIsRegisterOpen(true)}
+          />
+        ) : null}
       </HStack>
 
       {feedback ? (
@@ -233,29 +210,6 @@ export function PatientsPage() {
         />
       ) : null}
 
-      <Card padding={4} variant="muted">
-        <HStack gap={3} align="end" wrap="wrap">
-          <TextInput
-            label="IDOR Security & Record Lookup (Patient ID)"
-            value={lookupPatientId}
-            onChange={setLookupPatientId}
-            placeholder="e.g. u1 or u2"
-            width={260}
-          />
-          <Button
-            label="Fetch & Verify Access"
-            variant="secondary"
-            icon={<Icon icon={ShieldAlert} size="sm" />}
-            onClick={() => void handleIdorTest()}
-          />
-          <Text type="supporting" color="secondary" size="sm">
-            {isPatient
-              ? `Signed in as ${user?.userId} (PATIENT): querying u2 triggers HTTP 403 IDOR protection.`
-              : `Signed in as ${user?.role}: authorized for clinical cross-patient EHR access.`}
-          </Text>
-        </HStack>
-      </Card>
-
       <HStack justify="between" align="center" wrap="wrap" gap={3}>
         <SegmentedControl
           label="Directory view"
@@ -264,7 +218,7 @@ export function PatientsPage() {
         >
           <SegmentedControlItem
             value="patients"
-            label={`Patients (${patients.length})`}
+            label={isPatient ? 'My Profile' : `Patients (${visiblePatients.length})`}
             icon={<Icon icon={Users} size="sm" />}
           />
           <SegmentedControlItem
@@ -279,7 +233,7 @@ export function PatientsPage() {
           isLabelHidden
           value={searchQuery}
           onChange={setSearchQuery}
-          placeholder="Filter by name, ID, blood group, or specialty..."
+          placeholder="Search by name, specialty, or blood group..."
           hasClear
           width={300}
         />
@@ -287,34 +241,28 @@ export function PatientsPage() {
 
       <Section padding={4}>
         {isLoading ? (
-          <Spinner size="md" label="Loading directory from Patient Service..." />
+          <Spinner size="md" label="Loading directory..." />
         ) : viewMode === 'patients' ? (
           filteredPatients.length === 0 ? (
             <EmptyState
               title="No matching patients"
-              description="Adjust your search filter or register a new patient record."
+              description="Adjust your search filter or register a new patient."
               icon={<Icon icon={Users} size="lg" />}
             />
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHeaderCell>ID</TableHeaderCell>
-                  <TableHeaderCell>Patient Name</TableHeaderCell>
+                  <TableHeaderCell>Patient</TableHeaderCell>
                   <TableHeaderCell>Demographics</TableHeaderCell>
                   <TableHeaderCell>Blood Group</TableHeaderCell>
                   <TableHeaderCell>Allergies</TableHeaderCell>
-                  <TableHeaderCell>EHR</TableHeaderCell>
+                  <TableHeaderCell>Records</TableHeaderCell>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredPatients.map((p) => (
                   <TableRow key={p.id}>
-                    <TableCell>
-                      <Text type="code" size="sm">
-                        {p.id}
-                      </Text>
-                    </TableCell>
                     <TableCell>
                       <HStack gap={2} align="center">
                         <Avatar name={p.name} size="sm" />
@@ -343,7 +291,7 @@ export function PatientsPage() {
                     </TableCell>
                     <TableCell>
                       <Button
-                        label="Inspect EHR"
+                        label="View Records"
                         size="sm"
                         variant="secondary"
                         icon={<Icon icon={FileText} size="sm" />}
@@ -358,16 +306,15 @@ export function PatientsPage() {
         ) : filteredDoctors.length === 0 ? (
           <EmptyState
             title="No doctors found"
-            description="No clinicians match the current filter."
+            description="No specialists match the current search."
             icon={<Icon icon={Stethoscope} size="lg" />}
           />
         ) : (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHeaderCell>ID</TableHeaderCell>
-                <TableHeaderCell>Clinician</TableHeaderCell>
-                <TableHeaderCell>Specialty</TableHeaderCell>
+                <TableHeaderCell>Specialist</TableHeaderCell>
+                <TableHeaderCell>Department</TableHeaderCell>
                 <TableHeaderCell>Experience</TableHeaderCell>
                 <TableHeaderCell>Consultation Fee</TableHeaderCell>
                 <TableHeaderCell>Next Available</TableHeaderCell>
@@ -376,11 +323,6 @@ export function PatientsPage() {
             <TableBody>
               {filteredDoctors.map((doc) => (
                 <TableRow key={doc.id}>
-                  <TableCell>
-                    <Text type="code" size="sm">
-                      {doc.id}
-                    </Text>
-                  </TableCell>
                   <TableCell>
                     <HStack gap={2} align="center">
                       <Avatar name={doc.name} size="sm" />
@@ -435,7 +377,7 @@ export function PatientsPage() {
             <TextInput label="Email" type="email" value={newEmail} onChange={setNewEmail} isRequired placeholder="david.miller@example.com" />
             <HStack justify="end" gap={2}>
               <Button label="Cancel" variant="ghost" onClick={() => setIsRegisterOpen(false)} />
-              <Button label="Create Patient" type="submit" variant="primary" isLoading={isSavingPatient} />
+              <Button label="Register Patient" type="submit" variant="primary" isLoading={isSavingPatient} />
             </HStack>
           </VStack>
         </form>
@@ -446,7 +388,7 @@ export function PatientsPage() {
         onOpenChange={(open) => {
           if (!open) setSelectedPatient(null);
         }}
-        label="Patient EHR Inspector"
+        label="Medical Records"
         width={500}
         padding={5}
       >
@@ -466,11 +408,6 @@ export function PatientsPage() {
 
             <Card padding={3} variant="muted">
               <MetadataList columns={2}>
-                <MetadataListItem label="Patient ID">
-                  <Text type="code" size="sm">
-                    {selectedPatient.id}
-                  </Text>
-                </MetadataListItem>
                 <MetadataListItem label="Blood Group">
                   <Token label={selectedPatient.bloodGroup} color="red" size="sm" />
                 </MetadataListItem>
@@ -486,15 +423,15 @@ export function PatientsPage() {
             </Card>
 
             {recordError ? (
-              <Banner status="error" title="EHR Access Notice" description={recordError} />
+              <Banner status="error" title="Unable to view records" description={recordError} />
             ) : null}
 
             {isLoadingRecords ? (
-              <Spinner size="md" label="Fetching EHR history..." />
+              <Spinner size="md" label="Loading medical history..." />
             ) : records.length === 0 && !recordError ? (
               <EmptyState
-                title="No medical records"
-                description="No clinical consultations have been logged for this patient yet."
+                title="No medical records yet"
+                description="Visit notes and diagnoses will appear here after consultations."
               />
             ) : (
               <VStack gap={3}>
@@ -511,7 +448,7 @@ export function PatientsPage() {
                       </HStack>
                       <Text size="sm">{rec.notes}</Text>
                       <Text type="supporting" size="2xs" color="secondary">
-                        Clinician: {rec.doctorName}
+                        Physician: {rec.doctorName}
                       </Text>
                     </VStack>
                   </Card>
@@ -521,7 +458,7 @@ export function PatientsPage() {
 
             {!isPatient && !recordError ? (
               <>
-                <Divider label="Append Clinical Record" />
+                <Divider label="Add Clinical Note" />
                 <form onSubmit={handleAddRecord}>
                   <VStack gap={3}>
                     <TextInput
@@ -538,7 +475,7 @@ export function PatientsPage() {
                       placeholder="Observations, prescriptions, and follow-up plan..."
                     />
                     <Button
-                      label="Save EHR Entry"
+                      label="Save Record"
                       type="submit"
                       variant="primary"
                       size="sm"

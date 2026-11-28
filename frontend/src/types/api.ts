@@ -86,40 +86,6 @@ export interface Bill {
   description: string;
 }
 
-export interface OrchestrationResult {
-  orchestrationId: string;
-  pattern: string;
-  pipeline: string;
-  appointmentId: string;
-  patientId: string;
-  doctorId: string;
-  appointmentStatus: string;
-  patientRecordStatus: string;
-  billingInvoiceStatus: string;
-  fee: number;
-  success: boolean;
-}
-
-export interface ServiceHealth {
-  key: string;
-  label: string;
-  endpoint: string;
-  status: 'UP' | 'DOWN';
-  service?: string;
-  latencyMs: number;
-  error?: string;
-}
-
-export interface SoapPatientStatus {
-  patientId: string;
-  name: string;
-  status: string;
-  insuranceVerified: boolean;
-  eligibilityCode: string;
-  rawRequest: string;
-  rawResponse: string;
-}
-
 export class ApiError extends Error {
   status: number;
   details?: unknown;

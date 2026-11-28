@@ -16,13 +16,13 @@ import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import {
   Activity,
-  Database,
-  FileCode2,
-  KeyRound,
+  Calendar,
+  FileHeart,
   LogIn,
   Moon,
-  Network,
+  Receipt,
   ShieldCheck,
+  Stethoscope,
   Sun,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -33,34 +33,30 @@ interface LoginPageProps {
   onToggleColorMode: () => void;
 }
 
-const DEMO_ACCOUNTS = [
+const QUICK_ACCOUNTS = [
   {
     label: 'Patient',
     identity: 'PT-894120',
     password: 'password123',
-    role: 'ROLE_PATIENT',
-    summary: 'Eleanor Vance · IDOR-scoped EHR & billing',
+    summary: 'Eleanor Vance · Visits, records & bills',
   },
   {
     label: 'Doctor',
     identity: 'dr.julian.vance@metrogeneral.org',
     password: 'password123',
-    role: 'ROLE_DOCTOR',
-    summary: 'Dr. Sarah Jenkins · Full EHR & orchestration',
+    summary: 'Dr. Sarah Jenkins · Schedule & patient EHR',
   },
   {
-    label: 'Billing Staff',
+    label: 'Billing',
     identity: 'revcycle.jvance@apexcare.org',
     password: 'password123',
-    role: 'ROLE_BILLING_STAFF',
-    summary: 'Julian Vance · Revenue cycle & 5% tax',
+    summary: 'Julian Vance · Invoices & payments',
   },
   {
     label: 'Admin',
     identity: 'sec.admin@apexcare.net',
     password: 'password123',
-    role: 'ROLE_ADMIN',
-    summary: 'Security Admin · Full SOA console',
+    summary: 'Hospital Admin · Full clinic management',
   },
 ] as const;
 
@@ -75,7 +71,7 @@ export function LoginPage({ colorMode, onToggleColorMode }: LoginPageProps) {
     e.preventDefault();
     setErrorMessage(null);
     if (!identity.trim()) {
-      setErrorMessage('Enter a username, patient ID, or email address.');
+      setErrorMessage('Please enter your Patient ID or email address.');
       return;
     }
 
@@ -86,9 +82,7 @@ export function LoginPage({ colorMode, onToggleColorMode }: LoginPageProps) {
       if (err instanceof ApiError) {
         setErrorMessage(err.message);
       } else {
-        setErrorMessage(
-          'Authentication failed. Verify API Gateway (:8080) and Auth Service (:8081) are running.',
-        );
+        setErrorMessage('Unable to sign in right now. Please check your credentials and try again.');
       }
     } finally {
       setIsSubmitting(false);
@@ -97,86 +91,72 @@ export function LoginPage({ colorMode, onToggleColorMode }: LoginPageProps) {
 
   return (
     <Center minHeight="100dvh" padding={6}>
-      <VStack gap={6} width="100%" maxWidth={1040}>
+      <VStack gap={6} width="100%" maxWidth={1020}>
         <HStack justify="between" align="center" wrap="wrap" gap={3}>
           <HStack gap={2} align="center">
             <Icon icon={Activity} size="md" color="accent" />
             <Heading level={1} weight="bold">
-              ApexCare Operations
+              ApexCare Medical Center
             </Heading>
-            <Token label="SOA v1.0" color="blue" size="sm" />
           </HStack>
-          <HStack gap={2} align="center">
-            <Button
-              label="Swagger UI"
-              variant="ghost"
-              size="sm"
-              href="http://localhost:8080/swagger-ui.html"
-            />
-            <Button
-              label={colorMode === 'light' ? 'Dark' : 'Light'}
-              variant="secondary"
-              size="sm"
-              icon={<Icon icon={colorMode === 'light' ? Moon : Sun} size="sm" />}
-              onClick={onToggleColorMode}
-            />
-          </HStack>
+          <Button
+            label={colorMode === 'light' ? 'Dark' : 'Light'}
+            variant="secondary"
+            size="sm"
+            icon={<Icon icon={colorMode === 'light' ? Moon : Sun} size="sm" />}
+            onClick={onToggleColorMode}
+          />
         </HStack>
 
         <Grid columns={{ minWidth: 340 }} gap={6} align="start">
-          <VStack gap={4}>
-            <Card padding={6} variant="muted">
-              <VStack gap={4}>
-                <HStack gap={2} align="center">
-                  <StatusDot variant="success" label="Gateway Ready" />
-                  <Text type="label" size="sm" color="secondary">
-                    Spring Cloud 2023.0.3 · Java 21 · Meta Astryx
-                  </Text>
-                </HStack>
-
-                <Heading level={2} type="display-3" weight="bold">
-                  Clinical Operations &amp; Microservice Command Center
-                </Heading>
-
-                <Text color="secondary">
-                  Unified healthcare platform orchestrating patient electronic health records,
-                  conflict-safe appointment scheduling, legacy SOAP insurance verification, and
-                  event-driven Kafka billing through a single JWT-secured API Gateway.
+          <Card padding={6} variant="muted">
+            <VStack gap={4}>
+              <HStack gap={2} align="center">
+                <StatusDot variant="success" label="Online" />
+                <Text type="label" size="sm" color="secondary">
+                  24/7 Digital Patient &amp; Clinician Portal
                 </Text>
+              </HStack>
 
-                <Divider />
+              <Heading level={2} type="display-3" weight="bold">
+                Connected care for patients and clinicians.
+              </Heading>
 
-                <MetadataList columns={2} title="Platform Architecture">
-                  <MetadataListItem
-                    label="Edge Gateway"
-                    icon={<Icon icon={Network} size="sm" color="accent" />}
-                  >
-                    <Text type="code" size="sm">
-                      :8080 (lb:// Eureka)
-                    </Text>
-                  </MetadataListItem>
-                  <MetadataListItem
-                    label="Security Layer"
-                    icon={<Icon icon={KeyRound} size="sm" color="accent" />}
-                  >
-                    <Text size="sm">HMAC-SHA256 JWT + IDOR</Text>
-                  </MetadataListItem>
-                  <MetadataListItem
-                    label="SOA Protocols"
-                    icon={<Icon icon={FileCode2} size="sm" color="accent" />}
-                  >
-                    <Text size="sm">REST + SOAP WSDL + Kafka</Text>
-                  </MetadataListItem>
-                  <MetadataListItem
-                    label="Persistence"
-                    icon={<Icon icon={Database} size="sm" color="accent" />}
-                  >
-                    <Text size="sm">PostgreSQL / H2 JPA</Text>
-                  </MetadataListItem>
-                </MetadataList>
-              </VStack>
-            </Card>
-          </VStack>
+              <Text color="secondary">
+                Schedule specialist consultations, review electronic health records, manage
+                prescriptions, and settle medical statements in one unified clinical workspace.
+              </Text>
+
+              <Divider />
+
+              <MetadataList columns={2} title="Portal Services">
+                <MetadataListItem
+                  label="Appointments"
+                  icon={<Icon icon={Calendar} size="sm" color="accent" />}
+                >
+                  <Text size="sm">Real-time specialist booking</Text>
+                </MetadataListItem>
+                <MetadataListItem
+                  label="Health Records"
+                  icon={<Icon icon={FileHeart} size="sm" color="accent" />}
+                >
+                  <Text size="sm">Private clinical history</Text>
+                </MetadataListItem>
+                <MetadataListItem
+                  label="Care Team"
+                  icon={<Icon icon={Stethoscope} size="sm" color="accent" />}
+                >
+                  <Text size="sm">Board-certified specialists</Text>
+                </MetadataListItem>
+                <MetadataListItem
+                  label="Billing"
+                  icon={<Icon icon={Receipt} size="sm" color="accent" />}
+                >
+                  <Text size="sm">Clear itemized statements</Text>
+                </MetadataListItem>
+              </MetadataList>
+            </VStack>
+          </Card>
 
           <Card padding={6}>
             <form onSubmit={handleSubmit}>
@@ -185,28 +165,28 @@ export function LoginPage({ colorMode, onToggleColorMode }: LoginPageProps) {
                   <HStack gap={2} align="center">
                     <Icon icon={ShieldCheck} size="sm" color="accent" />
                     <Heading level={2} weight="semibold">
-                      Sign in via JWT Auth Service
+                      Sign in to your account
                     </Heading>
                   </HStack>
                   <Text type="supporting" color="secondary">
-                    Authenticates through API Gateway (:8080) and propagates verified role claims downstream.
+                    Use your Patient ID or clinic email to access your portal.
                   </Text>
                 </VStack>
 
                 {errorMessage ? (
                   <Banner
                     status="error"
-                    title="Authentication error"
+                    title="Sign in failed"
                     description={errorMessage}
                     onDismiss={() => setErrorMessage(null)}
                   />
                 ) : null}
 
                 <TextInput
-                  label="Identity (Patient ID, Email, or Role)"
+                  label="Patient ID or Email"
                   value={identity}
                   onChange={setIdentity}
-                  placeholder="PT-894120 or dr.julian.vance@metrogeneral.org"
+                  placeholder="PT-894120 or name@apexcare.org"
                   isRequired
                   autoComplete="username"
                 />
@@ -216,7 +196,7 @@ export function LoginPage({ colorMode, onToggleColorMode }: LoginPageProps) {
                   type="password"
                   value={password}
                   onChange={setPassword}
-                  placeholder="Enter password"
+                  placeholder="Enter your password"
                   isRequired
                   autoComplete="current-password"
                 />
@@ -229,23 +209,23 @@ export function LoginPage({ colorMode, onToggleColorMode }: LoginPageProps) {
                   isLoading={isSubmitting}
                 />
 
-                <Divider label="Demo Clinical Roles (password123)" />
+                <Divider label="Quick Access Accounts" />
 
                 <Grid columns={2} gap={2}>
-                  {DEMO_ACCOUNTS.map((acct) => (
-                    <Card key={acct.role} padding={3} variant="muted">
+                  {QUICK_ACCOUNTS.map((acct) => (
+                    <Card key={acct.label} padding={3} variant="muted">
                       <VStack gap={2}>
                         <HStack justify="between" align="center">
                           <Text type="label" size="sm">
                             {acct.label}
                           </Text>
-                          <Token label={acct.role.replace('ROLE_', '')} size="sm" color="blue" />
+                          <Token label={acct.label} size="sm" color="blue" />
                         </HStack>
                         <Text type="supporting" color="secondary" size="2xs">
                           {acct.summary}
                         </Text>
                         <Button
-                          label={`Use ${acct.label}`}
+                          label={`Continue as ${acct.label}`}
                           size="sm"
                           variant="secondary"
                           onClick={() => {

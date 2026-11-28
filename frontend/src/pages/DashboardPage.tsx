@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Avatar } from '@astryxdesign/core/Avatar';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -9,7 +10,6 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { Section } from '@astryxdesign/core/Section';
 import { Spinner } from '@astryxdesign/core/Spinner';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
 import {
   Table,
   TableBody,
@@ -19,13 +19,14 @@ import {
   TableRow,
 } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
+import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
-import { ArrowRight, RefreshCw } from 'lucide-react';
+import { ArrowRight, Calendar, RefreshCw } from 'lucide-react';
 import type { NavSectionKey } from '../components/AppLayout';
 import { StatusTag } from '../components/StatusTag';
 import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../services/apiClient';
-import type { Appointment, Bill, Doctor, ServiceHealth } from '../types/api';
+import type { Appointment, Bill, Doctor } from '../types/api';
 
 const CURRENCY = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -41,7 +42,6 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [bills, setBills] = useState<Bill[]>([]);
   const [doctors, setDoctors] = useState<Doctor[]>([]);
-  const [health, setHealth] = useState<ServiceHealth[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
@@ -49,7 +49,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
     setIsLoading(true);
     setErrorBanner(null);
 
-    const [aptRes, billRes, docRes, healthRes] = await Promise.allSettled([
+    const [aptRes, billRes, docRes] = await Promise.allSettled([
       isPatient && user?.userId
         ? apiClient.getAppointments({ patientId: user.userId })
         : apiClient.getAppointments(),
@@ -57,19 +57,14 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
         ? apiClient.getPatientBills(user.userId)
         : apiClient.getAllBills(),
       apiClient.getDoctors(),
-      apiClient.checkAllServicesHealth(),
     ]);
 
     if (aptRes.status === 'fulfilled') setAppointments(aptRes.value);
     if (billRes.status === 'fulfilled') setBills(billRes.value);
     if (docRes.status === 'fulfilled') setDoctors(docRes.value);
-    if (healthRes.status === 'fulfilled') setHealth(healthRes.value);
 
-    const failed = [aptRes, billRes, docRes].filter((r) => r.status === 'rejected');
-    if (failed.length === 3) {
-      setErrorBanner(
-        'API Gateway (:8080) or downstream microservices are currently unreachable. Start Eureka, Gateway, and domain services to populate live data.',
-      );
+    if (aptRes.status === 'rejected' && billRes.status === 'rejected' && docRes.status === 'rejected') {
+      setErrorBanner('Unable to load clinic data right now. Please refresh in a moment.');
     }
 
     setIsLoading(false);
@@ -88,35 +83,42 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
     .filter((b) => b.status === 'Paid')
     .reduce((sum, b) => sum + (b.totalAmount ?? b.amount ?? 0), 0);
   const totalRevenue = pendingTotal + paidTotal;
-  const collectionPct = totalRevenue > 0 ? Math.round((paidTotal / totalRevenue) * 100) : 0;
-  const totalServices = health.length || 4;
-  const upServices = health.filter((s) => s.status === 'UP').length;
+  const paidPct = totalRevenue > 0 ? Math.round((paidTotal / totalRevenue) * 100) : 0;
 
   return (
     <VStack gap={5}>
       <HStack justify="between" align="center" wrap="wrap" gap={3}>
         <VStack gap={1}>
           <Heading level={1} weight="bold">
-            Operations Overview
+            Welcome back, {user?.name}
           </Heading>
           <Text type="supporting" color="secondary">
-            Signed in as {user?.name} ({user?.role}) · Routed via Spring Cloud API Gateway (:8080)
+            Here is your current clinical schedule, care team availability, and billing summary.
           </Text>
         </VStack>
-        <Button
-          label="Refresh telemetry"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={RefreshCw} size="sm" />}
-          isLoading={isLoading}
-          onClick={() => void loadDashboard()}
-        />
+        <HStack gap={2}>
+          <Button
+            label="Refresh"
+            variant="ghost"
+            size="sm"
+            icon={<Icon icon={RefreshCw} size="sm" />}
+            isLoading={isLoading}
+            onClick={() => void loadDashboard()}
+          />
+          <Button
+            label="Book appointment"
+            variant="primary"
+            size="sm"
+            icon={<Icon icon={Calendar} size="sm" />}
+            onClick={() => onNavigate('appointments')}
+          />
+        </HStack>
       </HStack>
 
       {errorBanner ? (
         <Banner
           status="warning"
-          title="Backend connectivity notice"
+          title="Connection notice"
           description={errorBanner}
           onDismiss={() => setErrorBanner(null)}
         />
@@ -126,13 +128,13 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
         <Card padding={4}>
           <VStack gap={1.5}>
             <Text type="supporting" color="secondary" size="sm">
-              Upcoming Appointments
+              Upcoming Visits
             </Text>
             <Heading level={2} weight="bold">
               {upcomingCount}
             </Heading>
             <Text type="supporting" color="secondary" size="2xs">
-              {completedCount} completed consultations
+              {completedCount} completed visits
             </Text>
           </VStack>
         </Card>
@@ -140,53 +142,44 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
         <Card padding={4}>
           <VStack gap={1.5}>
             <Text type="supporting" color="secondary" size="sm">
-              Revenue Collection ({collectionPct}%)
+              Balance Due
+            </Text>
+            <Heading level={2} weight="bold">
+              {CURRENCY.format(pendingTotal)}
+            </Heading>
+            <Text type="supporting" color="secondary" size="2xs">
+              {bills.filter((b) => b.status === 'Pending').length} open statement(s)
+            </Text>
+          </VStack>
+        </Card>
+
+        <Card padding={4}>
+          <VStack gap={1.5}>
+            <Text type="supporting" color="secondary" size="sm">
+              Settled Payments ({paidPct}%)
             </Text>
             <Heading level={2} weight="bold">
               {CURRENCY.format(paidTotal)}
             </Heading>
             <ProgressBar
-              label="Revenue collection progress"
-              value={collectionPct}
+              label="Payments settled"
+              value={paidPct}
               max={100}
-              variant={collectionPct >= 50 ? 'success' : 'warning'}
+              variant={paidPct >= 50 ? 'success' : 'warning'}
             />
-            <Text type="supporting" color="secondary" size="2xs">
-              Pending: {CURRENCY.format(pendingTotal)}
-            </Text>
           </VStack>
         </Card>
 
         <Card padding={4}>
           <VStack gap={1.5}>
             <Text type="supporting" color="secondary" size="sm">
-              Active Clinicians
+              Available Specialists
             </Text>
             <Heading level={2} weight="bold">
               {doctors.length}
             </Heading>
             <Text type="supporting" color="secondary" size="2xs">
-              Registered in Patient Service (:8082)
-            </Text>
-          </VStack>
-        </Card>
-
-        <Card padding={4}>
-          <VStack gap={1.5}>
-            <Text type="supporting" color="secondary" size="sm">
-              Microservice Health
-            </Text>
-            <Heading level={2} weight="bold">
-              {upServices} / {totalServices} UP
-            </Heading>
-            <ProgressBar
-              label="Microservice availability"
-              value={upServices}
-              max={totalServices}
-              variant={upServices === totalServices ? 'success' : 'warning'}
-            />
-            <Text type="supporting" color="secondary" size="2xs">
-              Load-balanced via Eureka (:8761)
+              Accepting new consultations
             </Text>
           </VStack>
         </Card>
@@ -197,57 +190,62 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
           <VStack gap={3}>
             <HStack justify="between" align="center">
               <Heading level={3} weight="semibold">
-                Microservice Health Registry
+                Upcoming &amp; Recent Appointments
               </Heading>
               <Button
-                label="Open SOA Lab"
+                label="View all"
                 variant="ghost"
                 size="sm"
                 icon={<Icon icon={ArrowRight} size="sm" />}
-                onClick={() => onNavigate('soa')}
+                onClick={() => onNavigate('appointments')}
               />
             </HStack>
 
-            {isLoading && health.length === 0 ? (
-              <Spinner size="md" label="Probing microservices..." />
+            {isLoading && appointments.length === 0 ? (
+              <Spinner size="md" label="Loading appointments..." />
             ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHeaderCell>Service</TableHeaderCell>
+                    <TableHeaderCell>Doctor</TableHeaderCell>
+                    <TableHeaderCell>Date &amp; Time</TableHeaderCell>
                     <TableHeaderCell>Status</TableHeaderCell>
-                    <TableHeaderCell>Latency</TableHeaderCell>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {health.map((svc) => (
-                    <TableRow key={svc.key}>
+                  {appointments.slice(0, 6).map((apt) => (
+                    <TableRow key={apt.id}>
                       <TableCell>
                         <VStack gap={0.5}>
                           <Text type="label" size="sm">
-                            {svc.label}
+                            {apt.doctorName}
                           </Text>
-                          <Text type="code" size="2xs" color="secondary">
-                            {svc.endpoint}
+                          <Text type="supporting" size="2xs" color="secondary">
+                            {apt.specialty} · {apt.reason}
                           </Text>
                         </VStack>
                       </TableCell>
                       <TableCell>
-                        <HStack gap={1.5} align="center">
-                          <StatusDot
-                            variant={svc.status === 'UP' ? 'success' : 'error'}
-                            label={svc.status}
-                          />
-                          <StatusTag status={svc.status} />
-                        </HStack>
+                        <Text type="code" size="sm">
+                          {apt.date} {apt.time}
+                        </Text>
                       </TableCell>
                       <TableCell>
-                        <Text type="code" size="sm">
-                          {svc.latencyMs} ms
-                        </Text>
+                        <StatusTag status={apt.status} />
                       </TableCell>
                     </TableRow>
                   ))}
+                  {appointments.length === 0 ? (
+                    <TableRow>
+                      <TableCell>
+                        <Text type="supporting" color="secondary">
+                          No appointments scheduled yet.
+                        </Text>
+                      </TableCell>
+                      <TableCell />
+                      <TableCell />
+                    </TableRow>
+                  ) : null}
                 </TableBody>
               </Table>
             )}
@@ -258,14 +256,14 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
           <VStack gap={3}>
             <HStack justify="between" align="center">
               <Heading level={3} weight="semibold">
-                Recent Appointments
+                Specialists Directory
               </Heading>
               <Button
-                label="Manage all"
+                label="Browse all"
                 variant="ghost"
                 size="sm"
                 icon={<Icon icon={ArrowRight} size="sm" />}
-                onClick={() => onNavigate('appointments')}
+                onClick={() => onNavigate('patients')}
               />
             </HStack>
 
@@ -273,44 +271,36 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
               <TableHeader>
                 <TableRow>
                   <TableHeaderCell>Doctor</TableHeaderCell>
-                  <TableHeaderCell>Schedule</TableHeaderCell>
-                  <TableHeaderCell>Status</TableHeaderCell>
+                  <TableHeaderCell>Specialty</TableHeaderCell>
+                  <TableHeaderCell>Fee</TableHeaderCell>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {appointments.slice(0, 5).map((apt) => (
-                  <TableRow key={apt.id}>
+                {doctors.map((doc) => (
+                  <TableRow key={doc.id}>
                     <TableCell>
-                      <VStack gap={0.5}>
-                        <Text type="label" size="sm">
-                          {apt.doctorName}
-                        </Text>
-                        <Text type="supporting" size="2xs" color="secondary">
-                          {apt.specialty} · Patient {apt.patientId}
-                        </Text>
-                      </VStack>
+                      <HStack gap={2} align="center">
+                        <Avatar name={doc.name} size="sm" />
+                        <VStack gap={0.5}>
+                          <Text type="label" size="sm">
+                            {doc.name}
+                          </Text>
+                          <Text type="supporting" size="2xs" color="secondary">
+                            {doc.nextAvailable}
+                          </Text>
+                        </VStack>
+                      </HStack>
+                    </TableCell>
+                    <TableCell>
+                      <Token label={doc.specialty} color="blue" size="sm" />
                     </TableCell>
                     <TableCell>
                       <Text type="code" size="sm">
-                        {apt.date} {apt.time}
+                        {CURRENCY.format(doc.fee ?? 0)}
                       </Text>
-                    </TableCell>
-                    <TableCell>
-                      <StatusTag status={apt.status} />
                     </TableCell>
                   </TableRow>
                 ))}
-                {appointments.length === 0 ? (
-                  <TableRow>
-                    <TableCell>
-                      <Text type="supporting" color="secondary">
-                        No appointments loaded yet.
-                      </Text>
-                    </TableCell>
-                    <TableCell />
-                    <TableCell />
-                  </TableRow>
-                ) : null}
               </TableBody>
             </Table>
           </VStack>
