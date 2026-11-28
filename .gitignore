@@ -13,6 +13,8 @@
 .project
 .classpath
 .settings/
+.metadata/
+**/.metadata/
 bin/
 **/bin/
 
