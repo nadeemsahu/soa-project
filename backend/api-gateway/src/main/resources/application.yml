@@ -61,7 +61,7 @@ spring:
       globalcors:
         cors-configurations:
           '[/**]':
-            allowedOrigins:
+            allowedOriginPatterns:
               - "http://localhost:*"
               - "http://127.0.0.1:*"
             allowedMethods:
